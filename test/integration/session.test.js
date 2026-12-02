@@ -48,7 +48,7 @@ after(async () => {
  * @param {Record<string, unknown>} params mock query params
  * @param {Record<string, string>} [envOverrides]
  */
-async function runMock(params, envOverrides = {}) {
+async function runMock(params, envOverrides = {}, sessionHooks = {}) {
   counter += 1;
   const home = path.join(ROOT, `run-${counter}-${params.scenario}`);
   const env = {
@@ -75,8 +75,11 @@ async function runMock(params, envOverrides = {}) {
     dir,
     displayName: NAME,
     config,
+    workspaceUrl: sessionHooks.workspaceUrl,
     hooks: {
+      ...sessionHooks,
       beforeClose: async (page) => {
+        if(sessionHooks.beforeClose)await sessionHooks.beforeClose(page);
         mockState = await page.evaluate(() => JSON.parse(JSON.stringify(/** @type {any} */ (window).__mock ?? null)));
         mirror = await page.evaluate(() => !!(/** @type {any} */ (window).__omTrackMirror));
       },
@@ -84,6 +87,44 @@ async function runMock(params, envOverrides = {}) {
   });
   return { final, dir, mockState, mirror, status: readStatus(dir) };
 }
+
+test('opens the workspace in the dedicated meeting browser', {timeout:TEST_TIMEOUT}, async()=>{
+  const workspaceUrl=mock.urlFor('workspace');
+  let workspaceVerified=false;
+  const result=await runMock({scenario:'happy',...FAST},{OPENMEETING_HEADLESS:'0'},{
+    workspaceUrl,
+    async onPage(page){
+      const pages=page.context().pages();
+      assert.equal(pages.length,2);
+      assert.ok(pages.some(candidate=>candidate!==page && candidate.url()===workspaceUrl));
+      workspaceVerified=true;
+    },
+  });
+  assert.equal(workspaceVerified,true);
+  assert.equal(result.final.state,'done');
+});
+
+test('joins muted and permits manual microphone activation after joining', {timeout:TEST_TIMEOUT}, async()=>{
+  let manualCheck;
+  const result=await runMock({scenario:'happy',...QUICK,endAfterMs:12000},{},{
+    onPage(page){
+      manualCheck=(async()=>{
+        await page.getByRole('button',{name:'Leave call',exact:true}).waitFor({timeout:60000});
+        await page.getByRole('button',{name:'Turn on microphone',exact:true}).waitFor();
+        // Wait for caption setup before testing the user-controlled microphone.
+        await page.getByRole('button',{name:'Turn off captions',exact:true}).waitFor({timeout:30000});
+        assert.equal(await page.evaluate(async()=> (await navigator.permissions.query({name:'microphone'})).state),'granted');
+        await page.getByRole('button',{name:'Turn on microphone',exact:true}).click();
+        await new Promise(resolve=>setTimeout(resolve,5500));
+        assert.equal(await page.getByRole('button',{name:'Turn off microphone',exact:true}).isVisible(),true);
+      })();
+      manualCheck.catch(()=>{});
+    },
+    async beforeClose(){await manualCheck;},
+  });
+  assert.equal(result.final.state,'done');
+  assert.equal(result.mockState.micOff,false);
+});
 
 /** @param {string} dir */
 const readLog = (dir) => fs.readFileSync(path.join(dir, 'bot.log'), 'utf8');

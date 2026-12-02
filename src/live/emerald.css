@@ -796,3 +796,15 @@ dialog>h2,dialog>form>h2,.task-board-heading h2{padding-right:44px}
 }
 
 @media(min-width:721px) and (max-width:1050px){.sidebar-brand{padding-inline:12px}.sidebar-brand .brand{gap:6px}.sidebar-brand .duck-logo{width:36px;height:36px}.sidebar-brand .brand-title{font-size:18px}.sidebar-brand .brand-version{font-size:9px}}
+
+/* Attribution uses the existing banner space below the action buttons. */
+.heading-actions-group{display:grid;grid-template-columns:max-content max-content;gap:6px 8px;align-items:start;flex-shrink:0}
+.heading-actions-group>.heading-actions{display:contents}
+.meeting-banner>.heading-credit{position:absolute;right:16px;bottom:10px;z-index:1;font-size:10px;line-height:14px;font-weight:400;letter-spacing:.2px;color:inherit;opacity:.7;white-space:nowrap}
+
+/* Match the menu container to its visible button, removing trailing space at every viewport width. */
+.heading-actions-group #meeting-menu{width:max-content}
+.heading-actions-group #meeting-menu>summary{box-sizing:border-box}
+
+/* Reserve room for attribution within the banner, including narrow screens. */
+.meeting-heading.meeting-banner{padding-bottom:30px}

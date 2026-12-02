@@ -512,10 +512,10 @@ export async function runSession(opts) {
           if (now - outSince > OUT_OF_CALL_GRACE_MS) return 'meeting_ended';
       }
 
-      // safety net: the bot's microphone / camera must never be on
-      if ((snap.micOn || snap.camOn) && Date.now() - lastDeviceFix >= 5000) {
+      // Camera stays off. The user may unmute the microphone after joining.
+      if (snap.camOn && Date.now() - lastDeviceFix >= 5000) {
         lastDeviceFix = Date.now();
-        for (const [label, on, selectors] of [['microphone', snap.micOn, SEL.micOff], ['camera', snap.camOn, SEL.camOff]]) {
+        for (const [label, on, selectors] of [['camera', snap.camOn, SEL.camOff]]) {
           if (!on) continue;
           L.error(`the bot's ${label} is ON in the call; turning it off`);
           await clickElement(page, { selectors }, { log: sub('incall'), label: `turn off ${label}` });
@@ -627,6 +627,15 @@ export async function runSession(opts) {
     const conn = await connectChrome(chrome.cdpUrl);
     browser = conn.browser;
     page = conn.page;
+    if (opts.workspaceUrl && !config.headless) {
+      try {
+        const workspace = await conn.context.newPage();
+        await workspace.goto(opts.workspaceUrl, {waitUntil:'domcontentloaded',timeout:10000});
+        await page.bringToFront();
+      } catch (error) {
+        L.warn(`meeting workspace tab unavailable: ${error.message}`);
+      }
+    }
     if (hooks.onPage) await hooks.onPage(page);
     const intervals = [{enabled: recordingEnabled, at: new Date().toISOString()}];
     setStatus({recordingControl: {enabled: recordingEnabled, intervals}});
@@ -676,31 +685,18 @@ export async function runSession(opts) {
     // Browser.setPermission takes Permissions-API names ('microphone'/'camera'; the
     // 'audioCapture'/'videoCapture' PermissionType names are rejected). The override is reset
     // when the CDP session detaches, so the session stays open until the meeting is over.
-    // The deny is a hard precondition: the bot must never be able to send the PC's microphone
-    // or camera into a meeting, so if neither way of denying works, it does not join at all.
-    let devicesDenied = false;
+    // Permit native microphone acquisition before Meet initializes. Blocking it here
+    // leaves Meet in a device-error state even if permission changes after admission.
+    // joinMeeting mutes the microphone before joining; the in-call loop preserves
+    // the user's later microphone choice. Camera access remains blocked.
     try {
       permissionSession = await browser.newBrowserCDPSession();
-      for (const name of ['microphone', 'camera']) {
-        await permissionSession.send('Browser.setPermission', { permission: { name }, setting: 'denied', origin: meetingOrigin });
+      for (const [name, setting] of [['microphone', 'granted'], ['camera', 'denied']]) {
+        await permissionSession.send('Browser.setPermission', { permission: { name }, setting, origin: meetingOrigin });
       }
-      devicesDenied = true;
-      L.info(`microphone and camera denied for ${meetingOrigin}`);
+      L.info(`microphone available and camera denied for ${meetingOrigin}; joining muted`);
     } catch (err) {
-      L.warn(`could not deny microphone/camera via Browser.setPermission: ${err && err.message}`);
-    }
-    if (!devicesDenied) {
-      try {
-        // Browser.grantPermissions: grants the listed permissions (none) and rejects all others.
-        await conn.context.grantPermissions([], { origin: meetingOrigin });
-        devicesDenied = true;
-        L.info(`all permissions (microphone and camera included) denied for ${meetingOrigin}`);
-      } catch (err) {
-        L.error(`could not deny permissions via Browser.grantPermissions: ${err && err.message}`);
-      }
-    }
-    if (!devicesDenied) {
-      throw new JoinError('join_failed', 'could not block the microphone and camera for the meeting page; refusing to join');
+      throw new JoinError('join_failed', `could not configure meeting device permissions: ${err && err.message}`);
     }
 
     let meetingUrl = url, expectedAccount = null;

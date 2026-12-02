@@ -217,6 +217,7 @@ export async function workerMain(argv, env = process.env, { crashHandlers = fals
     return 1;
   }
   let liveServer = null;
+  let workspaceUrl = null;
   if (!config.headless && env.OPENMEETING_LIVE_PANEL !== '0') {
     const port = Number(env.OPENMEETING_LIVE_PORT) || 8791;
     let baseUrl = `http://127.0.0.1:${port}`;
@@ -229,7 +230,8 @@ export async function workerMain(argv, env = process.env, { crashHandlers = fals
     }
     const liveUrl = `${baseUrl}/?id=${encodeURIComponent(id)}${status.source === 'teams' ? '&source=teams' : ''}${status.languagePreferences?'&primary='+encodeURIComponent(status.languagePreferences.originalDisplay)+'&secondary='+encodeURIComponent(status.languagePreferences.translationLanguage):''}`;
     try { writeStatus(dir, { liveUrl }); } catch { /* ignore */ }
-    if (env.OPENMEETING_NO_BROWSER !== '1' && status.teamsBrowserEnabled !== false) {
+    if (env.OPENMEETING_NO_BROWSER !== '1') workspaceUrl = liveUrl;
+    if (status.source === 'teams' && env.OPENMEETING_NO_BROWSER !== '1' && status.teamsBrowserEnabled !== false) {
       try {
         if (process.platform === 'win32') {
           spawn('cmd.exe', ['/d', '/s', '/c', 'start', '""', liveUrl], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
@@ -255,6 +257,7 @@ export async function workerMain(argv, env = process.env, { crashHandlers = fals
       config,
       log: log.child('session'),
       foreground: false,
+      workspaceUrl,
     });
     enqueueFinishedAgentMeeting(dir);
     return final && final.state === 'done' ? 0 : 1;

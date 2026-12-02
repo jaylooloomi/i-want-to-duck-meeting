@@ -5,10 +5,10 @@ export function installMeetingPanel({binding, origins, openShadow}) {
     if (!document.body || window.__omMeetingPanel) return;
     const host = document.createElement('aside');
     host.setAttribute('aria-label','meeting AI 控制面板');
-    host.style.cssText='all:initial!important;position:fixed!important;right:12px!important;bottom:110px!important;width:min(360px,calc(100vw - 24px))!important;z-index:2147483000!important;display:block!important;';
+    host.style.cssText='all:initial!important;position:fixed!important;right:12px!important;bottom:80px!important;width:min(280px,calc(100vw - 24px))!important;z-index:2147483000!important;display:block!important;';
     const root = host.attachShadow({mode:openShadow ? 'open' : 'closed'});
     const style = document.createElement('style');
-    style.textContent=':host{color-scheme:dark}*{box-sizing:border-box}section{font:14px/1.5 system-ui,sans-serif;color:#edf5ff;background:#142136;border:1px solid #526681;border-radius:14px;padding:14px;box-shadow:0 8px 28px #0008}header{display:flex;align-items:center;justify-content:space-between}h2{font-size:17px;margin:0}button{font:inherit;border:1px solid #657b97;border-radius:8px;padding:8px;color:#fff;background:#253d59;cursor:pointer}button:focus-visible{outline:3px solid #86d4ff;outline-offset:2px}button:disabled{opacity:.5;cursor:default}nav{display:flex;gap:6px;flex-wrap:wrap}p{margin:8px 0;overflow-wrap:anywhere}small{display:block;color:#bbcada}div[role=log]{max-height:min(300px,35vh);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#0c1524;padding:8px;border-radius:6px;margin-top:10px}div[role=alert]{color:#ffc7b4} [hidden]{display:none!important}';
+    style.textContent=':host{color-scheme:dark}*{box-sizing:border-box}section{font:13px/1.5 system-ui,sans-serif;color:#edf5ff;background:#142136;border:1px solid #526681;border-radius:12px;padding:10px;box-shadow:0 8px 28px #0008}header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}h2{font-size:14px;margin:0}button{font:inherit;border:1px solid #657b97;border-radius:7px;padding:6px;color:#fff;background:#253d59;cursor:pointer}button:focus-visible{outline:3px solid #86d4ff;outline-offset:2px}button:disabled{opacity:.5;cursor:default}nav{display:flex;gap:8px;padding-top:10px;margin-top:10px;border-top:1px solid #ffffff18}nav button{flex:1;min-height:34px;padding:6px 10px}p{margin:0 0 4px;overflow-wrap:anywhere}small{display:block;color:#aabbd0;font-size:11px;line-height:1.6}div[role=log]{max-height:min(120px,20vh);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#0c1524;padding:8px;border-radius:6px;margin-top:6px}div[role=alert]{color:#ffc7b4} [hidden]{display:none!important}';
     const sheet=new CSSStyleSheet();sheet.replaceSync(style.textContent);root.adoptedStyleSheets=[sheet];
     const section=document.createElement('section'), header=document.createElement('header');
     const title=document.createElement('h2'); title.textContent='meeting AI';
@@ -23,8 +23,57 @@ export function installMeetingPanel({binding, origins, openShadow}) {
     }
     const log=document.createElement('div');log.setAttribute('role','log');log.setAttribute('aria-label','即時逐字稿');log.setAttribute('aria-live','polite');log.textContent='尚未收到字幕；錄音與字幕狀態會分別顯示。';
     const error=document.createElement('div');error.setAttribute('role','alert');
-    const note=document.createElement('small');note.textContent='會後至 Duck Meeting 查看紀錄';
-    const setCollapsed=collapsed=>{
+    log.hidden=true;
+    let position=null, initialized=false;
+    let collapsed=false, drag=null, suppressClick=false;
+    const positionPanel=position=>{
+      const bounds=host.getBoundingClientRect();
+      const left=Math.max(8,Math.min(position.left,innerWidth-bounds.width-8));
+      const top=Math.max(8,Math.min(position.top,innerHeight-bounds.height-8));
+      host.style.setProperty('left',left+'px','important');
+      host.style.setProperty('top',top+'px','important');
+      host.style.setProperty('right','auto','important');
+      host.style.setProperty('bottom','auto','important');
+      return {left,top};
+    };
+    header.style.cssText='cursor:grab;touch-action:none;user-select:none';
+    section.style.maxHeight='calc(100dvh - 16px)';
+    section.style.overflow='auto';
+    const dragStart=event=>{
+      if(event.button!==0 || (!collapsed && event.target.closest('button')))return;
+      const bounds=host.getBoundingClientRect();
+      drag={pointerId:event.pointerId,x:event.clientX,y:event.clientY,left:bounds.left,top:bounds.top,moved:false};
+      suppressClick=false;
+      (collapsed?toggle:header).setPointerCapture(event.pointerId);
+    };
+    header.addEventListener('pointerdown',dragStart);
+    header.addEventListener('pointermove',event=>{
+      if(!drag || event.pointerId!==drag.pointerId)return;
+      const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+      if(!drag.moved && Math.hypot(dx,dy)<5)return;
+      drag.moved=true;
+      header.style.cursor='grabbing';
+      position=positionPanel({left:drag.left+dx,top:drag.top+dy});
+    });
+    const finishDrag=event=>{
+      if(!drag || event.pointerId!==drag.pointerId)return;
+      suppressClick=drag.moved && event.type==='pointerup';
+      drag=null;
+      header.style.cursor='grab';
+      if(header.hasPointerCapture(event.pointerId))header.releasePointerCapture(event.pointerId);
+    };
+    header.addEventListener('pointerup',finishDrag);
+    header.addEventListener('pointercancel',finishDrag);
+    header.addEventListener('lostpointercapture',()=>{drag=null;header.style.cursor='grab';});
+    const constrainPosition=()=>{
+      if(position)position=positionPanel(position);
+    };
+    window.addEventListener('resize',constrainPosition);
+    const resizeObserver=new ResizeObserver(constrainPosition);
+    resizeObserver.observe(host);
+    const setCollapsed=nextCollapsed=>{
+      const anchor=initialized?toggle.getBoundingClientRect():null;
+      collapsed=nextCollapsed;
       content.hidden=collapsed;
       title.hidden=collapsed;
       const label=collapsed?'展開':'收合';
@@ -43,18 +92,27 @@ export function installMeetingPanel({binding, origins, openShadow}) {
       arrows.setAttribute('stroke-linejoin','round');
       icon.append(arrows);
       toggle.append(icon);
-      toggle.style.cssText='display:flex;align-items:center;justify-content:center;width:40px;height:40px;padding:8px';
-      toggle.title=label;
+      toggle.style.cssText='display:flex;align-items:center;justify-content:center;flex-shrink:0;width:40px;height:40px;padding:6px';
+      header.style.marginBottom=collapsed?'0':'12px';
+      toggle.title=collapsed?'展開（可拖曳移動）':'收合';
       toggle.setAttribute('aria-expanded',String(!collapsed));
       toggle.setAttribute('aria-label',label+' meeting AI 面板');
       section.style.padding=collapsed?'0':'12px';
       section.style.border=collapsed?'0':'';
       section.style.background=collapsed?'transparent':'';
       section.style.borderRadius=collapsed?'8px':'';
-      host.style.setProperty('width',collapsed?'40px':'min(360px,calc(100vw - 24px))','important');
-      host.style.setProperty('bottom',collapsed?'12px':'110px','important');
+      host.style.setProperty('width',collapsed?'40px':'min(280px,calc(100vw - 24px))','important');
+      if(anchor){
+        // Keep the same toggle under the pointer. Only viewport clamping may move it.
+        const panel=host.getBoundingClientRect(), button=toggle.getBoundingClientRect();
+        position=positionPanel({left:anchor.left-(button.left-panel.left),top:anchor.top-(button.top-panel.top)});
+      } else {
+        const panel=host.getBoundingClientRect();
+        position=positionPanel({left:panel.left,top:panel.top});
+      }
+      initialized=true;
     };
-    header.append(title,toggle);content.append(status,health,nav,error,log,note);section.append(header,content);root.append(section);document.body.append(host);
+    header.append(title,toggle);content.append(status,health,nav,error,log);section.append(header,content);root.append(section);document.body.append(host);
     let busy=false, stopped=false, signature='', model, actionError='';
     let serial = 0;
     const requests = new Map();
@@ -75,13 +133,14 @@ export function installMeetingPanel({binding, origins, openShadow}) {
     const render=m=>{
       model=m;
       const labels={starting:'準備中',selecting_account:'請在 Google 原生頁選帳號',waiting_login:'等待登入',needs_login:'等待登入',joining:'正在加入',waiting_admission:'等待主持人放行',in_call:'已入會',leaving:'正在結束',transcribing:'正在轉錄',done:'已結束',failed:'記錄失敗'};
-      status.textContent=`${labels[m.state] || '準備中'}｜${m.recording ? '記錄中' : '未記錄／已暫停'}`;
+      status.textContent=`${labels[m.state] || '準備中'}｜${m.recording ? '記錄中' : '未記錄'}`;
       health.textContent=`${Math.floor(Number(m.audioSeconds || 0)/60)}:${String(Math.floor(Number(m.audioSeconds || 0)%60)).padStart(2,'0')}｜${m.audioPeak > 0 ? '有音訊' : '等待音訊'}｜${m.captionsOn ? '字幕開啟' : '等待字幕'}`;
       start.hidden=!m.canPause;
       start.disabled=busy || m.state!=='in_call' || m.recording || m.ending;
       pause.hidden=!m.canPause; pause.disabled=busy || !m.recording || m.state!=='in_call' || m.ending;
       end.disabled=busy || m.ending || ['done','failed','leaving','transcribing'].includes(m.state);
       const rows=Array.isArray(m.rows)?m.rows:[], next=JSON.stringify(rows);
+      log.hidden=rows.length===0;
       if(next!==signature){const nearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<50;log.textContent=rows.map(r=>`${r.speaker || '未知發言者'}${r.pending?'（即時）':''}：${String(r.text || '').slice(0,10000)}`).join('\n\n') || '等待字幕…';signature=next;if(nearBottom)log.scrollTop=log.scrollHeight;}
       error.textContent=m.error || actionError;
     };
@@ -91,6 +150,9 @@ export function installMeetingPanel({binding, origins, openShadow}) {
       finally{busy=false;if(model){const message=error.textContent;render(model);if(message)error.textContent=message;}}
     };
     for(const [button,action] of [[start,'start'],[pause,'pause'],[end,'stop']])button.addEventListener('click',event=>{if(event.isTrusted)void call(action);});
+    header.addEventListener('click',event=>{
+      if(suppressClick){event.preventDefault();event.stopImmediatePropagation();suppressClick=false;}
+    },true);
     toggle.addEventListener('click',()=>setCollapsed(!content.hidden));
     setCollapsed(false);
     const tick=async()=>{
@@ -98,7 +160,7 @@ export function installMeetingPanel({binding, origins, openShadow}) {
       if(!busy)try {const next=await request('state');if(!busy&&!stopped)render(next);}catch{error.textContent='本機記錄連線中斷，請檢查程序狀態。';start.disabled=pause.disabled=end.disabled=true;}
       if(!stopped)setTimeout(tick,1000);
     };
-    window.__omMeetingPanel={host,destroy:()=>{stopped=true;host.remove();delete window.__omMeetingPanel;}};
+    window.__omMeetingPanel={host,destroy:()=>{stopped=true;resizeObserver.disconnect();window.removeEventListener('resize',constrainPosition);host.remove();delete window.__omMeetingPanel;}};
     window.addEventListener('pagehide',()=>{stopped=true;},{once:true});void tick();
   };
   if(document.body)boot();else document.addEventListener('DOMContentLoaded',boot,{once:true});
