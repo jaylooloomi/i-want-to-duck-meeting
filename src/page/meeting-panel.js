@@ -16,10 +16,44 @@ export function installMeetingPanel({binding, origins, openShadow}) {
     const content=document.createElement('div'), status=document.createElement('p'); status.setAttribute('role','status');status.textContent='正在連接本機記錄程序…';
     const health=document.createElement('small'), nav=document.createElement('nav');nav.setAttribute('aria-label','會議記錄控制');
     const makeButton=label=>{const b=document.createElement('button');b.textContent=label;b.disabled=true;nav.append(b);return b;};
-    const start=makeButton('開始記錄'), pause=makeButton('暫停記錄'), end=makeButton('結束記錄');
+    const start=makeButton('開始'), pause=makeButton('暫停'), end=makeButton('結束');
+    for (const [button, label] of [[start,'開始記錄'],[pause,'暫停記錄'],[end,'結束記錄']]) {
+      button.setAttribute('aria-label',label);
+      button.title=label;
+    }
     const log=document.createElement('div');log.setAttribute('role','log');log.setAttribute('aria-label','即時逐字稿');log.setAttribute('aria-live','polite');log.textContent='尚未收到字幕；錄音與字幕狀態會分別顯示。';
     const error=document.createElement('div');error.setAttribute('role','alert');
-    const note=document.createElement('small');note.textContent='僅控制這場記錄；不會開啟麥克風。會後請在 Duck Meeting 工作台查看結果。本機另存待審閱原文摘錄。';
+    const note=document.createElement('small');note.textContent='會後至 Duck Meeting 查看紀錄';
+    const setCollapsed=collapsed=>{
+      content.hidden=collapsed;
+      title.hidden=collapsed;
+      const label=collapsed?'展開':'收合';
+      toggle.replaceChildren();
+      const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+      icon.setAttribute('viewBox','0 0 24 24');
+      icon.setAttribute('width','18');
+      icon.setAttribute('height','18');
+      icon.setAttribute('aria-hidden','true');
+      const arrows=document.createElementNS('http://www.w3.org/2000/svg','path');
+      arrows.setAttribute('d',collapsed?'M14 10 20 4M15 4h5v5M10 14 4 20M4 15v5h5':'M20 4 14 10M14 5v5h5M4 20 10 14M5 14h5v5');
+      arrows.setAttribute('fill','none');
+      arrows.setAttribute('stroke','currentColor');
+      arrows.setAttribute('stroke-width','1.7');
+      arrows.setAttribute('stroke-linecap','round');
+      arrows.setAttribute('stroke-linejoin','round');
+      icon.append(arrows);
+      toggle.append(icon);
+      toggle.style.cssText='display:flex;align-items:center;justify-content:center;width:40px;height:40px;padding:8px';
+      toggle.title=label;
+      toggle.setAttribute('aria-expanded',String(!collapsed));
+      toggle.setAttribute('aria-label',label+' meeting AI 面板');
+      section.style.padding=collapsed?'0':'12px';
+      section.style.border=collapsed?'0':'';
+      section.style.background=collapsed?'transparent':'';
+      section.style.borderRadius=collapsed?'8px':'';
+      host.style.setProperty('width',collapsed?'40px':'min(360px,calc(100vw - 24px))','important');
+      host.style.setProperty('bottom',collapsed?'12px':'110px','important');
+    };
     header.append(title,toggle);content.append(status,health,nav,error,log,note);section.append(header,content);root.append(section);document.body.append(host);
     let busy=false, stopped=false, signature='', model, actionError='';
     let serial = 0;
@@ -42,13 +76,13 @@ export function installMeetingPanel({binding, origins, openShadow}) {
       model=m;
       const labels={starting:'準備中',selecting_account:'請在 Google 原生頁選帳號',waiting_login:'等待登入',needs_login:'等待登入',joining:'正在加入',waiting_admission:'等待主持人放行',in_call:'已入會',leaving:'正在結束',transcribing:'正在轉錄',done:'已結束',failed:'記錄失敗'};
       status.textContent=`${labels[m.state] || '準備中'}｜${m.recording ? '記錄中' : '未記錄／已暫停'}`;
-      health.textContent=`錄音 ${Number(m.audioSeconds || 0).toFixed(1)} 秒｜${m.audioPeak > 0 ? '曾收到音訊訊號（未驗內容）' : '尚未收到非零音訊'}｜${m.captionsOn ? '字幕已開啟' : '字幕未確認'}`;
+      health.textContent=`${Math.floor(Number(m.audioSeconds || 0)/60)}:${String(Math.floor(Number(m.audioSeconds || 0)%60)).padStart(2,'0')}｜${m.audioPeak > 0 ? '有音訊' : '等待音訊'}｜${m.captionsOn ? '字幕開啟' : '等待字幕'}`;
       start.hidden=!m.canPause;
       start.disabled=busy || m.state!=='in_call' || m.recording || m.ending;
       pause.hidden=!m.canPause; pause.disabled=busy || !m.recording || m.state!=='in_call' || m.ending;
       end.disabled=busy || m.ending || ['done','failed','leaving','transcribing'].includes(m.state);
       const rows=Array.isArray(m.rows)?m.rows:[], next=JSON.stringify(rows);
-      if(next!==signature){const nearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<50;log.textContent=rows.map(r=>`${r.speaker || '未知發言者'}${r.pending?'（即時）':''}：${String(r.text || '').slice(0,10000)}`).join('\n\n') || '尚未收到字幕；沉默不代表擷取失敗。';signature=next;if(nearBottom)log.scrollTop=log.scrollHeight;}
+      if(next!==signature){const nearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<50;log.textContent=rows.map(r=>`${r.speaker || '未知發言者'}${r.pending?'（即時）':''}：${String(r.text || '').slice(0,10000)}`).join('\n\n') || '等待字幕…';signature=next;if(nearBottom)log.scrollTop=log.scrollHeight;}
       error.textContent=m.error || actionError;
     };
     const call=async action=>{
@@ -57,7 +91,8 @@ export function installMeetingPanel({binding, origins, openShadow}) {
       finally{busy=false;if(model){const message=error.textContent;render(model);if(message)error.textContent=message;}}
     };
     for(const [button,action] of [[start,'start'],[pause,'pause'],[end,'stop']])button.addEventListener('click',event=>{if(event.isTrusted)void call(action);});
-    toggle.addEventListener('click',()=>{content.hidden=!content.hidden;toggle.textContent=content.hidden?'展開':'收合';toggle.setAttribute('aria-expanded',String(!content.hidden));toggle.setAttribute('aria-label',`${content.hidden?'展開':'收合'} meeting AI 面板`);});
+    toggle.addEventListener('click',()=>setCollapsed(!content.hidden));
+    setCollapsed(false);
     const tick=async()=>{
       if(stopped)return;
       if(!busy)try {const next=await request('state');if(!busy&&!stopped)render(next);}catch{error.textContent='本機記錄連線中斷，請檢查程序狀態。';start.disabled=pause.disabled=end.disabled=true;}

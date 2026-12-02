@@ -20,7 +20,18 @@ for(const viewport of [{width:1920,height:1080},{width:390,height:844}])test(`PA
   await pause.click();assert.equal(await start.isEnabled(),true);
   await page.getByRole('button',{name:'收合 meeting AI 面板',exact:true}).click();
   assert.equal(await start.isVisible(),false);
+  assert.equal(await page.getByRole('heading',{name:'meeting AI',exact:true}).isVisible(),false);
+  const expand=page.getByRole('button',{name:'展開 meeting AI 面板',exact:true});
+  const bounds=await expand.boundingBox();
+  assert.equal(bounds.width,40);
+  assert.equal(bounds.height,40);
+  assert.equal(viewport.width-bounds.x-bounds.width,12);
+  assert.equal(viewport.height-bounds.y-bounds.height,12);
+  assert.equal(await expand.textContent(),'');
+  await page.screenshot({path:app.root+'/panel-collapsed-'+viewport.width+'.png'});
   await page.getByRole('button',{name:'展開 meeting AI 面板',exact:true}).click();
+  assert.equal(await page.getByRole('heading',{name:'meeting AI',exact:true}).isVisible(),true);
+  assert.equal(await pause.textContent(),'暫停');
   await page.getByRole('navigation',{name:'會議記錄控制'}).getByRole('button',{name:'結束記錄',exact:true}).click();
   assert.ok(fs.existsSync(path.join(dir,'STOP')));
   assert.equal(await page.getByRole('navigation',{name:'會議記錄控制'}).getByRole('button',{name:'結束記錄',exact:true}).isDisabled(),true);
