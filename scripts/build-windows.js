@@ -21,7 +21,19 @@ async function download(url,file){const response=await fetch(url,{signal:AbortSi
 const zip=path.join(cache,zipName);if(!fs.existsSync(zip))await download(`https://nodejs.org/dist/v${nodeVersion}/${zipName}`,zip);
 const response=await fetch(`https://nodejs.org/dist/v${nodeVersion}/SHASUMS256.txt`,{signal:AbortSignal.timeout(60000)});if(!response.ok)throw new Error('Node checksums unavailable');const sums=await response.text();const expected=sums.split(/\r?\n/).find(line=>line.endsWith('  '+zipName))?.slice(0,64);
 if(!expected||createHash('sha256').update(fs.readFileSync(zip)).digest('hex')!==expected)throw new Error('Node runtime checksum mismatch');
-const extract=path.join(cache,'node-extracted');if(!fs.existsSync(extract)){const script=`Expand-Archive -LiteralPath '${zip.replace(/'/g,"''")}' -DestinationPath '${extract.replace(/'/g,"''")}' -Force`;const result=spawnSync('powershell.exe',['-NoProfile','-Command',script],{stdio:'inherit',windowsHide:true});if(result.status!==0)throw new Error('Node extraction failed');}
+const extract=path.join(cache,'node-extracted');
+const extractedRuntime=path.join(extract,`node-v${nodeVersion}-win-x64`);
+if(!fs.existsSync(path.join(extractedRuntime,'node.exe'))){
+  const temporary=fs.mkdtempSync(path.join(cache,'node-unpack-'));
+  const script=`$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory('${zip.replace(/'/g,"''")}', '${temporary.replace(/'/g,"''")}')`;
+  const result=spawnSync('powershell.exe',['-NoProfile','-Command',script],{stdio:'inherit',windowsHide:true});
+  if(result.error||result.status!==0)throw new Error('Node extraction failed');
+  const unpacked=path.join(temporary,`node-v${nodeVersion}-win-x64`);
+  if(!fs.existsSync(path.join(unpacked,'node.exe')))throw new Error('Extracted Node runtime is missing');
+  fs.mkdirSync(extractedRuntime,{recursive:true});
+  for(const file of ['node.exe','LICENSE'])fs.copyFileSync(path.join(unpacked,file),path.join(extractedRuntime,file));
+  fs.rmSync(temporary,{recursive:true,force:true});
+}
 fs.mkdirSync(path.join(payload,'runtime'),{recursive:true});for(const file of ['node.exe','LICENSE'])fs.copyFileSync(path.join(extract,`node-v${nodeVersion}-win-x64`,file),path.join(payload,'runtime',file));
 const compiler=process.env.ISCC_PATH;if(!compiler||!fs.existsSync(compiler))throw new Error('Set ISCC_PATH to the official Inno Setup compiler');
 const result=spawnSync(compiler,[`/DAppVersion=${version}`,`/DPayloadDir=${payload}`,`/DOutputDir=${dist}`,'installer/windows.iss'],{stdio:'inherit',windowsHide:true});if(result.error||result.status!==0)throw new Error('Installer compilation failed');
