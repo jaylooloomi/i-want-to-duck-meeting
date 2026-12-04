@@ -537,12 +537,8 @@ export async function startLiveServer({ meetingsDir, port = 8791, microphone = n
           json({ ok: true, id: meeting.id, state: restored }); return;
         }
         if (action === 'delete') {
-          if (microphone.current?.id === meeting.id) {
-            microphone.stop(microphone.current.token, 'user_delete');
-          } else if (st.pid && isProcessAlive(st.pid)) {
-            try { process.kill(st.pid); } catch { /* ignore */ }
-          }
-
+          // Only terminal meetings reach deletion. Their saved PID may belong to
+          // the live server or have been reused; it must never be terminated.
           if(video.current?.id===meeting.id)await video.stop(meeting.id);
           fs.rmSync(meeting.dir, { recursive: true, force: true });
           json({ ok: true, id: meeting.id, deleted: true }); return;

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import {spawn} from 'node:child_process';
 import { startLiveServer } from '../../src/live-server.js';
 import { CaptionAssembler } from '../../src/captions/assembler.js';
 
@@ -53,4 +54,25 @@ test('HTTP viewer updates before finalization, handles partial records and ended
   });
   assert.equal(invalidHostStatus, 403);
   assert.match(await (await fetch(url)).text(), /即時逐字稿/);
+});
+
+
+test('deleting a finished meeting never terminates a still-live stored PID',async t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'openmeeting-delete-pid-'));
+  const child=spawn(process.execPath,['-e',`process.on('message',()=>process.send('pong'));process.send('ready');setInterval(()=>{},1000);`],{stdio:['ignore','ignore','ignore','ipc'],windowsHide:true});
+  t.after(()=>{child.kill();fs.rmSync(root,{recursive:true,force:true});});
+  await new Promise((resolve,reject)=>{child.once('message',resolve);child.once('error',reject);});
+  const dir=path.join(root,'qa-finished');fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir,'status.json'),JSON.stringify({id:'qa-finished',state:'done',source:'microphone',pid:child.pid}));
+  const running=await startLiveServer({meetingsDir:root,port:0});
+  t.after(()=>running.shutdown());
+  const response=await fetch(running.url+'/api/meetings/action',{method:'POST',headers:{Origin:running.url,'Content-Type':'application/json'},body:JSON.stringify({id:'qa-finished',action:'delete'})});
+  assert.equal(response.status,200);
+  assert.equal(fs.existsSync(dir),false);
+  await new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error('Stored PID was terminated or became unresponsive')),1000);
+    child.once('message',()=>{clearTimeout(timer);resolve();});
+    child.send('ping',error=>{if(error){clearTimeout(timer);reject(error);}});
+  });
+  assert.equal((await fetch(running.url+'/api/meetings')).status,200);
 });

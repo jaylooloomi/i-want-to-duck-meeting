@@ -39,6 +39,17 @@ spec(test,'E2E-03 deleting the last meeting removes private content from the vie
   await ui.text('NEXT_MEETING_TEXT');
   assert.equal(await ui.transcript.getByText('DELETED_PRIVATE_TEXT',{exact:true}).count(),0);
 },{});
+spec(test,'E2E-03 confirm delete button removes the last finished meeting',async({page,app,ui})=>{
+  app.seed('qa-delete-button',{state:'done'},[record('BUTTON_DELETE_TEXT')]);
+  await ui.open(app);await ui.text('BUTTON_DELETE_TEXT');
+  const card=page.locator('.meeting-card').filter({hasText:'qa-delete-button'});
+  await card.hover();
+  await card.getByRole('button',{name:'刪除',exact:true}).click();
+  await card.getByRole('button',{name:'確定刪除？',exact:true}).click();
+  await ui.text('尚無會議');
+  assert.equal(fs.existsSync(path.join(app.root,'qa-delete-button')),false);
+  assert.equal(await ui.transcript.getByText('BUTTON_DELETE_TEXT',{exact:true}).count(),0);
+});
 for(const code of [400,401,403,500])spec(test,`E2E-04 poll HTTP ${code} visible error and strict console`,async({page,app,ui})=>{
   await page.route('**/api/meetings',route=>route.fulfill({status:code,json:{error:'QA injected'}}));
   await ui.open(app);await ui.text('連線中斷 · 正在重試');await ui.text('畫面可能不是最新資料');
