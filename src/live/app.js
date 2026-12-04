@@ -639,7 +639,9 @@ async function pollNow() {
     if (!meetings.length) {
       document.dispatchEvent(new CustomEvent('workspace-empty'));
       currentRecord = null; activeMeetingId = ''; updateRecordControls();
-      $('state').textContent = uiText('尚無會議'); const fallbackWarning=$('asr-fallback-warning');if(fallbackWarning){fallbackWarning.hidden=data.status?.asrFallback?.available!==false;fallbackWarning.textContent=uiText('本機未備妥此語言的辨識模型，錄音仍會保存；平台字幕持續收集。');}
+      $('state').textContent = uiText('尚無會議');
+      const fallbackWarning=$('asr-fallback-warning');
+      if(fallbackWarning){fallbackWarning.hidden=true;fallbackWarning.textContent='';}
       $('speaking').textContent = uiText('加入會議後將自動顯示');
       $('transcript').replaceChildren(Object.assign(document.createElement('div'), { className:'empty', textContent:uiText('尚無字幕，開始發言後會自動顯示。') }));
       if (summaryBody) summaryBody.replaceChildren(Object.assign(document.createElement('div'), { className:'empty', textContent:uiText('尚無會議記錄可供整理。') }));

@@ -31,6 +31,13 @@ spec(test,'E2E-03 deleting the last meeting removes private content from the vie
   app.seed('qa-first',{},[record('DELETED_PRIVATE_TEXT')]);await ui.open(app);await ui.text('DELETED_PRIVATE_TEXT');
   fs.rmSync(path.join(app.root,'qa-first'),{recursive:true,force:true});await ui.text('尚無會議');
   assert.equal(await ui.transcript.getByText('DELETED_PRIVATE_TEXT',{exact:true}).count(),0);
+  assert.equal(await page.locator('#asr-fallback-warning').isVisible(),false);
+  assert.equal(await page.locator('#asr-fallback-warning').textContent(),'');
+  await ui.text('尚無會議記錄可供整理。');
+  // Polling must continue after the last record disappears.
+  app.seed('qa-next',{},[record('NEXT_MEETING_TEXT')]);
+  await ui.text('NEXT_MEETING_TEXT');
+  assert.equal(await ui.transcript.getByText('DELETED_PRIVATE_TEXT',{exact:true}).count(),0);
 },{});
 for(const code of [400,401,403,500])spec(test,`E2E-04 poll HTTP ${code} visible error and strict console`,async({page,app,ui})=>{
   await page.route('**/api/meetings',route=>route.fulfill({status:code,json:{error:'QA injected'}}));
@@ -104,7 +111,9 @@ spec(test,'E2E-13 Teams device IDs start heartbeat levels and stop',async({page,
   await ui.open(app,'?source=teams');await page.getByRole('option',{name:'QA headphones',exact:true}).waitFor({state:'attached'});
   await ui.capture();await ui.start.click();await ui.text('● Teams 雙路收音中 · 自己：講者 A · 遠端：講者 B 起 · 全部留在本機');
   await page.waitForRequest(r=>r.url().endsWith('/api/microphone/heartbeat'));
-  assert.deepEqual(app.calls.start,[{mode:'teams',input:11,output:22}]);
+  assert.deepEqual(app.calls.start,[{mode:'teams',input:11,output:22,spokenLanguage:'zh',languagePreferences:{
+    schemaVersion:1,spokenLanguage:'zh-TW',captionLanguage:'cmn-Hant-TW',originalDisplay:'zh-TW',translationLanguage:'en',source:'built-in',revision:null,asrLanguage:'zh',
+  }}]);
   assert.equal(await page.evaluate(()=>globalThis.qaXss),undefined);await ui.stop.click();
   await ui.text('記錄已保存');assert.equal(app.calls.stop.length,1);
 });
