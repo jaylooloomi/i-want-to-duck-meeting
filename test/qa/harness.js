@@ -46,13 +46,25 @@ export async function fixture() {
 export function record(text,speaker='QA speaker',at='2026-01-01T00:00:00.000Z') {
   return {text,speaker,t0:at,t1:at};
 }
-export function consoleGuard(page) {
-  const errors=[];
+export function consoleGuard(page, expectedResourceErrors=[]) {
+  const errors=[], resources=new Map();
+  const observe=(url,status)=>{if(!resources.has(url))resources.set(url,new Set());resources.get(url).add(status);};
+  page.on('response',response=>observe(response.url(),response.status()));
+  page.on('requestfailed',request=>observe(request.url(),request.failure()?.errorText));
   page.on('pageerror',error=>errors.push({kind:'pageerror',text:error.stack || error.message}));
   page.on('console',message=>{if(message.type()==='error')errors.push({kind:'console.error',text:message.text(),location:message.location()});});
-  return {errors,assertClean:()=>assert.deepEqual(errors,[],'Zero console/page errors required')};
+  const expected=error=>{
+    if(error.kind!=='console.error')return false;
+    let url;try{url=new URL(error.location?.url);}catch{return false;}
+    if(!['127.0.0.1','localhost'].includes(url.hostname))return false;
+    return expectedResourceErrors.some(rule=>rule.path===url.pathname && resources.get(url.href)?.has(rule.status) &&
+      (typeof rule.status==='number'
+        ? new RegExp('^Failed to load resource: the server responded with a status of '+rule.status+'(?: |$)').test(error.text)
+        : error.text==='Failed to load resource: '+rule.status));
+  };
+  return {errors,assertClean:()=>assert.deepEqual(errors.filter(error=>!expected(error)),[],'No unexpected console/page errors permitted')};
 }
-export async function browserCase(t,run,{component,viewport={width:1920,height:1080},media=true}={}) {
+export async function browserCase(t,run,{component,viewport={width:1920,height:1080},media=true,expectedResourceErrors=[]}={}) {
   const app=await fixture();let browser,context,page,guard,failed=false;
   const dir=path.join(runRoot,t.name.replace(/[^a-zA-Z0-9_-]/g,'_'));fs.mkdirSync(dir,{recursive:true});
   try {
@@ -60,7 +72,7 @@ export async function browserCase(t,run,{component,viewport={width:1920,height:1
     context=await browser.newContext({viewport});page=await context.newPage();
     page.setDefaultTimeout(5000);
     t.signal.addEventListener('abort',()=>{void context.close().catch(()=>{});},{once:true});
-    guard=consoleGuard(page);
+    guard=consoleGuard(page,expectedResourceErrors);
     await context.tracing.start({screenshots:true,snapshots:true,sources:true});
     await page.coverage.startJSCoverage({resetOnNavigation:false});
     // A missing favicon is not an app journey. No external requests are allowed.

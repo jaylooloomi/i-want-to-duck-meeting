@@ -808,3 +808,7 @@ dialog>h2,dialog>form>h2,.task-board-heading h2{padding-right:44px}
 
 /* Reserve room for attribution within the banner, including narrow screens. */
 .meeting-heading.meeting-banner{padding-bottom:30px}
+
+/* Connection failures remain visible outside the intentionally hidden sidebar footer. */
+main>#connection:not([hidden]){flex-shrink:0;margin:0 0 10px;padding:10px 12px;border:1px solid #b87c37;border-radius:8px;background:#fff3db;color:#76440a;font-size:13px;line-height:20px;max-width:none}
+:root[data-theme=dark] main>#connection:not([hidden]){background:#362a19;border-color:#916a36;color:#ffe0a8}

@@ -33,13 +33,13 @@ for(const code of [400,401,403,500])spec(test,`FE-04 HTTP ${code} recovery and s
   await page.route('**/api/meetings',route=>fault?route.fulfill({status:code,json:{error:'QA injected failure'}}):route.continue());
   await ui.open(app);await ui.text('連線中斷 · 正在重試');await ui.text('畫面可能不是最新資料');
   fault=false;await ui.text('恢復後資料');
-},{component:'transcript',bug:'BUG-004'});
+},{component:'transcript',expectedResourceErrors:[{path:'/api/meetings',status:code}]});
 
 spec(test,'FE-04 network abort recovers with visible feedback and zero console',async({page,app,ui})=>{
   app.seed('qa-first',{},[record('離線後恢復')]);let fault=true;
   await page.route('**/api/meetings',route=>fault?route.abort('timedout'):route.continue());
   await ui.open(app);await ui.text('連線中斷 · 正在重試');fault=false;await ui.text('離線後恢復');
-},{component:'transcript',bug:'BUG-004'});
+},{component:'transcript',expectedResourceErrors:[{path:'/api/meetings',status:'net::ERR_TIMED_OUT'}]});
 
 spec(test,'FE-05 microphone component permission denial restores controls',async({page,app,ui})=>{
   await page.addInitScript(()=>{navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException('QA permission denied','NotAllowedError');};});

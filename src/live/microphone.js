@@ -73,10 +73,10 @@
     }).finally(() => queued--);
     upload.catch((error) => { finish(uiText('收音已停止：') + error.message); });
   }
-  async function finish(reason) {
+  async function finish(reason, backendEnded=false) {
     if (stopping) return;
     const finishedId = session?.id;
-    let finishError = '';
+    let finishError = '', stopFailed=false;
     stopping = true; stop.disabled = true;
     clearInterval(heartbeatTimer);
     message(()=>(reason || uiText('停止收音，正在保存最後一段並完成辨識…')));
@@ -84,10 +84,22 @@
       source?.disconnect();
       if (node) await Promise.race([new Promise((resolve) => { flushResolve = resolve; node.port.postMessage('flush'); }), new Promise((resolve) => setTimeout(resolve, 1000))]);
       await release(); await upload.catch(() => {});
-      if (session) await post('/api/microphone/stop', { token:session.token });
+      if (session && !backendEnded) await post('/api/microphone/stop', { token:session.token });
       if (!reason) message(()=>(uiText('已停止收音，剩餘辨識在本機完成；可查看下方會議狀態。')));
-    } catch (error) { finishError=uiText('收音已停止；收尾失敗：') + error.message; message(()=>(finishError)); }
-    finally { session = null; starting = false; device.disabled = false; mode.disabled = false; byId('teams-input').disabled = false; byId('teams-output').disabled = false; byId('teams-mic-level').value = 0; byId('teams-system-level').value = 0; stopping = false; updateStart(); document.dispatchEvent(new CustomEvent('record-finished',{detail:{id:finishedId,error:finishError}})); }
+    } catch (error) { stopFailed=true;finishError=uiText('收音已停止；收尾失敗：') + error.message; message(()=>(finishError)); }
+    finally {
+      starting=false;stopping=false;
+      if(stopFailed){
+        stop.disabled=false;updateStart();
+        document.dispatchEvent(new CustomEvent('record-stop-failed',{detail:{id:finishedId,error:finishError}}));
+      } else {
+        session=null;device.disabled=false;mode.disabled=false;
+        byId('teams-input').disabled=false;byId('teams-output').disabled=false;
+        byId('teams-mic-level').value=0;byId('teams-system-level').value=0;
+        updateStart();
+        document.dispatchEvent(new CustomEvent('record-finished',{detail:{id:finishedId,error:finishError || reason || ''}}));
+      }
+    }
   }
   start.addEventListener('click', async () => {
     if (start.disabled || starting || session || stopping) return;
@@ -132,7 +144,7 @@
       byId('teams-system-level').value = Math.min(1, (detail.status.stats?.levels?.system || 0) / 12000);
     }
     if (session?.id === detail.id && ['done', 'failed'].includes(detail.status?.state)) {
-      finish(detail.status?.error?.message || uiText('本機辨識已結束。'));
+      finish(detail.status?.error?.message, true);
     }
   });
   device.addEventListener('change',()=>rememberDevice(device.value));

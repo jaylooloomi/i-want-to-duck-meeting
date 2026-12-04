@@ -51,9 +51,13 @@ spec(test,'E2E-03 confirm delete button removes the last finished meeting',async
   assert.equal(await ui.transcript.getByText('BUTTON_DELETE_TEXT',{exact:true}).count(),0);
 });
 for(const code of [400,401,403,500])spec(test,`E2E-04 poll HTTP ${code} visible error and strict console`,async({page,app,ui})=>{
-  await page.route('**/api/meetings',route=>route.fulfill({status:code,json:{error:'QA injected'}}));
+  let fault=true;
+  app.seed('qa-recovered',{},[record('RECOVERED_AFTER_HTTP_ERROR')]);
+  await page.route('**/api/meetings',route=>fault?route.fulfill({status:code,json:{error:'QA injected'}}):route.continue());
   await ui.open(app);await ui.text('連線中斷 · 正在重試');await ui.text('畫面可能不是最新資料');
-},{bug:'BUG-004'});
+  fault=false;await ui.text('RECOVERED_AFTER_HTTP_ERROR');
+  assert.equal(await page.locator('#connection').isVisible(),false);
+},{expectedResourceErrors:[{path:'/api/meetings',status:code}]});
 spec(test,'E2E-05 unknown deep link cannot silently display latest under a stale URL',async({page,app,ui})=>{
   app.seed('qa-first',{},[record('UNRELATED_LATEST')]);await ui.open(app,'?id=missing');
   await ui.text('UNRELATED_LATEST');
@@ -92,18 +96,23 @@ for(const code of [400,401,403,500])spec(test,`E2E-10 start HTTP ${code} recover
   await page.route('**/api/microphone/start',route=>route.fulfill({status:code,json:{error:'QA model unavailable'}}));
   await ui.open(app,'?source=teams');await page.getByRole('option',{name:'QA headphones',exact:true}).waitFor({state:'attached'});
   await ui.capture();await ui.start.click();await ui.text('無法開始收音：QA model unavailable');assert.equal(await ui.start.isEnabled(),true);
-},{bug:'BUG-004'});
-spec(test,'E2E-10 stop failure restores start controls and reports incomplete finalization',async({page,app,ui})=>{
-  await page.route('**/api/microphone/stop',route=>route.fulfill({status:500,json:{error:'QA stop failed'}}));
+},{expectedResourceErrors:[{path:'/api/microphone/start',status:code}]});
+spec(test,'E2E-10 stop failure retains the session and permits a safe retry',async({page,app,ui})=>{
+  let fault=true;
+  await page.route('**/api/microphone/stop',route=>fault?route.fulfill({status:500,json:{error:'QA stop failed'}}):route.continue());
   await ui.open(app,'?source=teams');await page.getByRole('option',{name:'QA headphones',exact:true}).waitFor({state:'attached'});
   await ui.capture();await ui.start.click();await ui.text('● Teams 雙路收音中 · 自己：講者 A · 遠端：講者 B 起 · 全部留在本機');
-  await ui.stop.click();await ui.text('收音已停止；收尾失敗：QA stop failed');assert.equal(await ui.start.isEnabled(),true);
-},{bug:'BUG-004'});
+  await ui.stop.click();await ui.text('收音已停止；收尾失敗：QA stop failed');
+  assert.equal(await page.locator('#mic-start').isDisabled(),true);
+  assert.equal(await ui.stop.isEnabled(),true);assert.equal(app.calls.start.length,1);
+  fault=false;await ui.stop.click();await ui.text('記錄已保存');assert.equal(app.calls.stop.length,1);
+  assert.equal(app.calls.start.length,1);
+},{expectedResourceErrors:[{path:'/api/microphone/stop',status:500}]});
 spec(test,'E2E-10 upload failure stops capture and shows the packet error',async({page,app,ui})=>{
   await page.route('**/api/microphone/audio',route=>route.fulfill({status:500,json:{error:'QA packet rejected'}}));
   await ui.open(app);await ui.capture();await ui.start.click();await ui.text('收音已停止：QA packet rejected');
   assert.equal(await ui.start.isEnabled(),true);assert.equal(app.calls.stop.length,1);
-},{bug:'BUG-004'});
+},{expectedResourceErrors:[{path:'/api/microphone/audio',status:500}]});
 spec(test,'E2E-11 pagehide sends stop beacon and reload has no active capture claim',async({page,app,ui})=>{
   await ui.open(app);const pcm=page.waitForRequest(r=>r.url().endsWith('/api/microphone/audio'));
   await ui.capture();await ui.start.click();await pcm;
@@ -143,7 +152,7 @@ spec(test,'E2E-15 pending Teams device request blocks unsafe start and shows loa
 spec(test,'E2E-16 Teams device API failure has visible feedback and zero console',async({page,app,ui})=>{
   await page.route('**/api/audio-devices',route=>route.fulfill({status:500,json:{error:'QA no device backend'}}));
   await ui.open(app,'?source=teams');await ui.text('無法列出麥克風：QA no device backend');assert.equal(await ui.start.isDisabled(),true);
-},{bug:'BUG-004'});
+},{expectedResourceErrors:[{path:'/api/audio-devices',status:500}]});
 spec(test,'E2E-17 Teams mode query survives start stop and reload',async({page,app,ui})=>{
   await ui.open(app,'?source=teams');await page.getByRole('option',{name:'QA headphones',exact:true}).waitFor({state:'attached'});
   await ui.capture();await ui.start.click();await ui.text('● Teams 雙路收音中 · 自己：講者 A · 遠端：講者 B 起 · 全部留在本機');

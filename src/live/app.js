@@ -20,7 +20,7 @@ let signature = '', summarySignature = '', translating = false, summaryCollapsed
 let meetingOptionsSignature = '', currentRecord = null, ownedRecordId = '', setupOpen = false, endingRecordId = '', stopRequestedFor = '';
 const setupPanel = document.querySelector('.mic-panel');
 const recordingStates = new Set(['starting','launching','joining','waiting_login','selecting_account','waiting_admission','in_call','leaving','transcribing']);
-let sidebarFilter = 'active', cachedMeetings = [], confirmDeleteId = '';
+let sidebarFilter = 'active', cachedMeetings = [], confirmDeleteId = '', captureFailureId='';
 const translationRetryAt = new Map(), translationNextAt = new Map(), draftTranslations = new Map();
 const translations = new Map(), autoTriggeredIds = new Set();
 let translationRevision = 0, renderedTranslationRevision = -1;
@@ -59,7 +59,7 @@ document.querySelectorAll('.sidebar-filter').forEach((btn) => {
   });
 });
 document.addEventListener('microphone-started', ({ detail }) => {
-  ownedRecordId = detail.id; setupOpen = false; setupPanel.hidden = true;
+  captureFailureId=''; ownedRecordId = detail.id; setupOpen = false; setupPanel.hidden = true;
   selectMeeting(detail.id); meetingOptionsSignature = '';
   syncSelection();
 });
@@ -649,7 +649,7 @@ async function pollNow() {
       $('meet').hidden = true; $('meet').removeAttribute('href');
       $('updated').textContent = ''; $('translation-status').textContent = '';
       translationStatusKey = ''; signature = ''; summarySignature = '';
-      $('connection').textContent = uiText('● 已連線'); return;
+      $('connection').textContent = uiText('● 已連線');$('connection').hidden=true; return;
     }
     const requestedId = selected;
     const data = await get('/api/transcript?id=' + encodeURIComponent(requestedId));
@@ -711,9 +711,9 @@ async function pollNow() {
       requestAnimationFrame(()=>{renderingTranscript=false;});
     }
     updateLatestButton();
-    $('connection').textContent = uiText('● 已連線 · 自動更新');
+    $('connection').textContent = uiText('● 已連線 · 自動更新');$('connection').hidden=true;
     $('updated').textContent = uiText('最後同步 ') + clock(Date.now());
-  } catch { $('connection').textContent = uiText('連線中斷 · 正在重試'); $('speaking').textContent = uiText('畫面可能不是最新資料'); }
+  } catch { $('connection').hidden=false;$('connection').textContent = uiText('連線中斷 · 正在重試'); $('speaking').textContent = uiText('畫面可能不是最新資料'); }
 }
 async function poll() {
   await pollNow();
@@ -748,7 +748,7 @@ function updateRecordControls() {
   $('return-record').hidden = !active || active.id === data?.id;
   $('return-record').onclick = ()=>selectMeeting(active.id);
   setupPanel.hidden = !setupOpen;
-  $('capture-feedback').hidden = !(setupOpen || (ownedRecordId && ownedRecordId === data?.id));
+  $('capture-feedback').hidden = !(setupOpen || (ownedRecordId && ownedRecordId === data?.id) || (captureFailureId && captureFailureId===data?.id));
 }
 $('follow-latest').addEventListener('change', event=>selectMeeting(event.target.checked ? 'latest' : activeMeetingId));
 $('new-record').addEventListener('click', async()=>{
@@ -774,10 +774,16 @@ $('end-record').addEventListener('click',async()=>{
   } catch(error) { stopRequestedFor=''; $('record-action-status').textContent=uiText('停止失敗：')+error.message; }
   finally { endingRecordId=''; updateRecordControls(); await pollNow(); }
 });
+document.addEventListener('record-stop-failed',({detail})=>{
+  stopRequestedFor='';captureFailureId=detail.id;
+  if(currentRecord?.id===detail.id)$('record-action-status').textContent=uiText('收尾未完成，請重試結束記錄。');
+  updateRecordControls();
+});
 document.addEventListener('record-finished',({detail})=>{
   if (ownedRecordId === detail.id) ownedRecordId='';
-  if (detail.error) stopRequestedFor='';
-  if (currentRecord?.id === detail.id) $('record-action-status').textContent=detail.error || uiText('已停止收音，正在完成剩餘辨識。');
+  if (detail.error) {stopRequestedFor='';captureFailureId=detail.id;setupOpen=true;}
+  else if(captureFailureId===detail.id)captureFailureId='';
+  if (currentRecord?.id === detail.id) $('record-action-status').textContent=detail.error ? uiText('收音已停止，請查看下方錯誤。') : uiText('已停止收音，正在完成剩餘辨識。');
   void pollNow();
 });
 if (params.get('source') === 'teams') { setupOpen=true; setupPanel.hidden=false; }

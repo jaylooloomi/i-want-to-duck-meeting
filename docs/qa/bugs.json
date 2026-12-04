@@ -46,16 +46,18 @@
   },
   {
     "id": "BUG-004",
-    "severity": "驗收限制／非已證實Runtime缺陷",
-    "title": "故障注入與字面零console規則衝突",
+    "severity": "已修正（v0.3.14）",
+    "title": "故障注入、可見錯誤提示與安全重試",
     "case": "FE-04、E2E-04、E2E-10、E2E-16",
     "source": "src/live/app.js:29,67；src/live/microphone.js:7-9,15,49-50",
     "folder": "confirmed-bugs/E2E-04_poll_HTTP_500_visible_error_and_strict_console",
     "steps": "Playwright route對API回傳400/401/403/500，或abort timedout；同時監聽所有console.error與pageerror。",
-    "expected": "依本次字面規則：即使UI有錯誤提示，也不得存在任何console.error。",
-    "actual": "UI確實顯示錯誤且恢復案例會恢復；Chromium自己輸出Failed to load resource，strict guard按要求判Failed。沒有發現未捕獲JS Runtime Error或framework error，不能把這些資源錯誤謊稱產品崩潰。",
+    "expected": "故意注入的網路失敗須有可見提示並能安全恢復；未預期 console.error 與所有 pageerror 仍須為零。",
+    "actual": "已修正斷線提示被隱藏、錄音錯誤訊息消失／重複，以及停止失敗時丟失重試工作資訊。已移除對應案例的 BUG-004 跳過標記。",
     "console": "Failed to load resource: the server responded with a status of 500 (Internal Server Error)；斷線為net::ERR_TIMED_OUT。",
-    "status": "acceptance-limitation"
+    "status": "fixed",
+    "resolution": "僅允許測試明確列出的端點與狀態，且須觀察到同一 URL 的實際失敗；Chromium 資源診斷完整保留，不忽略 JavaScript 例外。另有 guard 回歸測試驗證不會放過非預期錯誤。",
+    "report": "reports/fault-recovery-20261204.md"
   },
   {
     "id": "BUG-005",
