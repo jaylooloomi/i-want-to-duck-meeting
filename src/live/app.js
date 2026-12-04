@@ -730,7 +730,9 @@ function updateRecordControls() {
   $('end-record').hidden = !canStop;
   $('live-audio-health').hidden = st.state !== 'in_call';
   const levels = st.stats?.levels;
-  $('record-mic-level').value = levels ? Math.min(1,(levels.mic || 0)/12000) : 0;
+  if(levels) $('record-mic-level').value=Math.min(1,(levels.mic || 0)/12000);
+  else if(st.state!=='in_call' || st.source!=='microphone') $('record-mic-level').value=0;
+  $('mic-level').hidden=st.source==='microphone' && st.state==='in_call';
   $('record-system-level').value = levels ? Math.min(1,(levels.system || 0)/12000) : 0;
   $('record-system-meter').hidden = st.source !== 'teams';
   $('record-mic-meter').hidden = !['microphone','teams'].includes(st.source);

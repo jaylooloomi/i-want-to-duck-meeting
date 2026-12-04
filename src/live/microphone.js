@@ -2,9 +2,13 @@
   const byId = (id) => document.getElementById(id);
   const start = byId('mic-start'), stop = byId('mic-stop'), device = byId('mic-device');
   const mode = byId('audio-mode');
+  const devicePreference='duck-meeting-microphone';
+  let preferredDevice='';
+  try { preferredDevice=localStorage.getItem(devicePreference)||''; } catch {}
+  const rememberDevice=value=>{preferredDevice=value;try{localStorage.setItem(devicePreference,value);}catch{}};
   let lastMessage=()=>'';
   const message = (value) => {lastMessage=typeof value==='function'?value:()=>value;byId('mic-status').textContent=lastMessage();};
-  document.addEventListener('ui-language-change',()=>{byId('mic-status').textContent=lastMessage();for(const option of device.options){if(option.value==='')option.textContent=uiText('系統預設麥克風');else if(option.dataset.fallbackIndex)option.textContent=uiText('麥克風 {count}',{count:option.dataset.fallbackIndex});}byId('capture-description').textContent=uiText(mode.value==='teams'?'錄製電腦播放的所有聲音與自己的麥克風，建議使用耳機。':'錄製這台電腦麥克風收到的聲音。');});
+  document.addEventListener('ui-language-change',()=>{byId('mic-status').textContent=lastMessage();for(const option of device.options){if(option.value==='')option.textContent=uiText('瀏覽器預設麥克風');else if(option.dataset.fallbackIndex)option.textContent=uiText('麥克風 {count}',{count:option.dataset.fallbackIndex});}byId('capture-description').textContent=uiText(mode.value==='teams'?'錄製電腦播放的所有聲音與自己的麥克風，建議使用耳機。':'錄製這台電腦麥克風收到的聲音。');});
   let stream, context, node, source, analyser, session, upload = Promise.resolve(), queued = 0, sequence = 0, stopping = false, meterFrame, flushResolve, heartbeatTimer;
   let deviceGeneration = 0, teamsReady = false, starting = false;
   function updateStart() { start.disabled = starting || !!session || stopping || (mode.value === 'teams' && !teamsReady); }
@@ -33,10 +37,10 @@
         if (!teamsReady) { message(()=>(uiText('找不到可用的 Windows 播放裝置與麥克風，請連接裝置後重新整理。'))); return; }
         message(()=>(uiText('Windows 雙路收音已就緒；請選擇與 Teams 相同的裝置。'))); return;
       }
-      const selected = device.value;
+      const selected = device.value || preferredDevice;
       const inputs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
       if (!current()) return;
-      device.replaceChildren(new Option(uiText('系統預設麥克風'), ''), ...inputs.filter((d) => d.deviceId && d.deviceId !== 'default').map((d, i) => {const option=new Option(d.label || uiText('麥克風 {count}',{count:i+1}),d.deviceId);if(!d.label)option.dataset.fallbackIndex=String(i+1);return option;}));
+      device.replaceChildren(new Option(uiText('瀏覽器預設麥克風'), ''), ...inputs.filter((d) => d.deviceId && d.deviceId !== 'default').map((d, i) => {const option=new Option(d.label || uiText('麥克風 {count}',{count:i+1}),d.deviceId);if(!d.label)option.dataset.fallbackIndex=String(i+1);return option;}));
       if ([...device.options].some((o) => o.value === selected)) device.value = selected;
     } catch (error) { if (current()) message(()=>(uiText('無法列出麥克風：') + error.message)); }
     finally { if (current()) updateStart(); }
@@ -45,8 +49,11 @@
     if (!analyser) return;
     const samples = new Float32Array(analyser.fftSize); analyser.getFloatTimeDomainData(samples);
     const rms = Math.sqrt(samples.reduce((sum, s) => sum + s * s, 0) / samples.length);
-    byId('mic-level').value = Math.min(1, rms * 5);
-    if(session) document.dispatchEvent(new CustomEvent('record-level',{detail:{id:session.id,value:Math.min(1,rms*5)}}));
+    // Display -60 to -12 dBFS on a readable speech scale; PCM stays unchanged.
+    const db=20*Math.log10(Math.max(rms,1e-8));
+    const level=Math.max(0,Math.min(1,(db+60)/48));
+    byId('mic-level').value = level;
+    if(session) document.dispatchEvent(new CustomEvent('record-level',{detail:{id:session.id,value:level}}));
     meterFrame = requestAnimationFrame(meter);
   }
   async function release() {
@@ -97,6 +104,9 @@
       message(()=>(uiText('正在開啟麥克風…')));
       stream = await navigator.mediaDevices.getUserMedia({ audio:{ deviceId:device.value ? { exact:device.value } : undefined, channelCount:1, echoCancellation:false, noiseSuppression:true }, video:false });
       await devices();
+      const actual=stream.getAudioTracks()[0];
+      const actualId=actual.getSettings().deviceId;
+      if(actualId && [...device.options].some(option=>option.value===actualId)){device.value=actualId;rememberDevice(actualId);}
       context = new AudioContext({ sampleRate:16000 });
       await context.resume(); await context.audioWorklet.addModule('/pcm-worklet.js');
       source = context.createMediaStreamSource(stream);
@@ -107,7 +117,7 @@
       node.port.onmessage = ({ data }) => { if (data.flushed) flushResolve?.(); else if (data.pcm) enqueue(data.pcm); };
       source.connect(node); const mute = context.createGain(); mute.gain.value = 0; node.connect(mute); mute.connect(context.destination);
       document.dispatchEvent(new CustomEvent('microphone-started', { detail:{ id:session.id } }));
-      stop.disabled = false; message(()=>(uiText('● 正在本機收音 · 依聲音區分講者 A、B · 請告知與會者正在記錄')));
+      stop.disabled = false; message(()=>(uiText('● 正在本機收音 · 依聲音區分講者 A、B · 請告知與會者正在記錄')+' · '+actual.label));
       stream.getTracks().forEach((track) => track.addEventListener('ended', () => finish(uiText('麥克風已中斷，正在收尾。'))));
     } catch (error) {
       message(()=>(uiText('無法開始收音：') + error.message));
@@ -125,6 +135,7 @@
       finish(detail.status?.error?.message || uiText('本機辨識已結束。'));
     }
   });
+  device.addEventListener('change',()=>rememberDevice(device.value));
   byId('mic-refresh').addEventListener('click', devices);
   mode.addEventListener('change', () => {
     byId('teams-devices').hidden = mode.value !== 'teams';

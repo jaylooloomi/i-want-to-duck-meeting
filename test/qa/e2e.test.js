@@ -95,7 +95,7 @@ spec(test,'E2E-11 pagehide sends stop beacon and reload has no active capture cl
   await page.reload();await stopped.promise;await ui.capture();await ui.text('尚未收音；按開始後會要求麥克風權限。');assert.equal(app.calls.stop.length,1);
 });
 for(const width of [1920,390])spec(test,`E2E-12 microphone controls actionable viewport ${width}`,async({page,app,ui})=>{
-  await ui.open(app);await ui.capture();await ui.start.click();await ui.text('● 正在本機收音 · 依聲音區分講者 A、B · 請告知與會者正在記錄');
+  await ui.open(app);await ui.capture();await ui.start.click();await page.getByText(/● 正在本機收音 · 依聲音區分講者 A、B/).waitFor();
   await ui.stop.click();await ui.text('記錄已保存');
   const box=await page.getByRole('button',{name:'＋ 新增記錄',exact:true}).boundingBox();assert.ok(box.x>=0 && box.x+box.width<=width);
 },{viewport:{width,height:width===390?844:1080}});
